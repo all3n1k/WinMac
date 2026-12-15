@@ -345,7 +345,7 @@ pub fn run(paths: &[PathBuf], threads: usize, recent: bool) -> Result<()> {
         for (why, n) in lock(&skipped).iter() {
             println!("  {n:>7}  skipped: {why}");
         }
-        anyhow::ensure!(saved == 1 && hits + added > 0, "no usable Metal archive persisted");
+        anyhow::ensure!(archive_usable(done, added, saved), "no usable Metal archive persisted");
         return Ok(());
     }
     pipeline::save_pipeline_cache();
@@ -418,9 +418,26 @@ fn program_ids(bytes: &[u8]) -> Vec<(ProgramId, HwStage)> {
         .unwrap_or_default()
 }
 
+/// Whether an offline Metal pipeline run left a usable archive: at least one
+/// pipeline resolved, and any pipeline added to the archive was persisted.
+/// A run where every pipeline was already in the loaded archive adds nothing
+/// (`added == 0`, `saved == 0`) and still has a usable archive.
+fn archive_usable(done: usize, added: u64, saved: u64) -> bool {
+    done > 0 && (added == 0 || saved == 1)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_fully_cached_metal_prebuild_is_usable_without_a_new_archive() {
+        assert!(archive_usable(3270, 0, 0), "every pipeline already in the loaded archive");
+        assert!(archive_usable(3270, 0, 1), "archive hits only");
+        assert!(archive_usable(10, 3, 1), "new pipelines persisted");
+        assert!(!archive_usable(10, 3, 0), "new pipelines not persisted");
+        assert!(!archive_usable(0, 0, 0), "nothing resolved");
+    }
 
     #[test]
     fn engine_hash_selects_a_stage_compatible_container_independent_of_scan_order() {
